@@ -31,12 +31,13 @@ function enter(code) {
 }
 
 const conns = new Map();
+let serial = 0, frame = 0;
 let round = 0, rounds = 5, quota = 0, balls = [], two = false, players = [], phase = 'lobby', face = [], phaseEnd = 0, phaseStart = 0, sent = 0, tick = 0;
 const find = id => players.find(p => p.id === id);
 const alive = () => players.filter(p => p.lives > 0);
 const broadcast = m => conns.forEach(c => c.open && c.send(m));
 const emit = m => { broadcast(m); receive(m); };
-const fresh = (id, name) => ({ id, name, lives: 0, picks: [], spots: [], pick: null });
+const fresh = (id, name) => ({ id, name, n: ++serial, lives: 0, picks: [], spots: [], pick: null });
 
 function host(tries = 0) {
   busy(true); status('Creating room…');
@@ -101,7 +102,7 @@ function sync() {
   emit({
     t: 'state', phase, face, round, rounds, two, secs: Math.max(0, (phaseEnd - Date.now()) / 1000),
     players: players.map(p => ({
-      id: p.id, name: p.name, lives: p.lives, alive: p.lives > 0,
+      id: p.id, n: p.n, name: p.name, lives: p.lives, alive: p.lives > 0,
       pick: phase === 'reveal' && face.includes(p.id) ? p.pick : null,
       hands: shown && face.includes(p.id) ? p.picks : null
     }))
@@ -130,7 +131,7 @@ function launch() {
   for (const p of alive()) for (let k = 0; k < p.lives; k++) {
     const [x, y] = p.spots[k] || [40 + Math.random() * (W - 80), 40 + Math.random() * (H - 100)];
     const a = Math.PI / 4 + (Math.random() * 4 | 0) * Math.PI / 2 + (Math.random() - .5) * .5;
-    balls.push({ key: p.id + k, id: p.id, pick: p.picks[k] || anyType(), x, y, vx: Math.cos(a) * 110, vy: Math.sin(a) * 110, dead: false });
+    balls.push({ key: p.n * 2 + k, id: p.id, pick: p.picks[k] || anyType(), x, y, vx: Math.cos(a) * 110, vy: Math.sin(a) * 110, dead: false });
   }
   quota = Math.max(1, Math.ceil((alive().length - 2) / Math.max(1, rounds - round + 1)));
   setPhase('bounce', BOUNCE);
@@ -178,7 +179,11 @@ setInterval(() => {
     for (let left = dt; left > 0 && alive().length > 2; left -= .02) move(Math.min(left, .02));
     const list = balls.filter(b => !b.dead);
     if (list.length < before) sync();
-    emit({ t: 'pos', zone: shrink((now - phaseStart) / 1000), dots: list.map(b => [b.key, b.id, Math.round(b.x), Math.round(b.y), b.pick]) });
+    if (++frame % 2 === 0) {
+      const msg = { t: 'pos', zone: shrink((now - phaseStart) / 1000), dots: list.map(b => [b.key, Math.round(b.x), Math.round(b.y), b.pick]) };
+      conns.forEach(c => c.open && (!c.dataChannel || c.dataChannel.bufferedAmount < 32000) && c.send(msg));
+      receive(msg);
+    }
     const stale = now - phaseStart > 3000 && list.every(b => b.pick === list[0].pick);
     if (alive().length < 2) win();
     else if (alive().length === 2 || now >= phaseEnd || stale || quota < 1) setPhase('pause', 1.5);
@@ -229,7 +234,8 @@ addEventListener('pagehide', () => peer && peer.destroy());
 function receive(m) {
   if (m.t === 'pos') {
     const next = new Map();
-    for (const [key, id, x, y, type] of m.dots) {
+    for (const [key, x, y, type] of m.dots) {
+      const id = (view.players.find(p => p.n === key >> 1) || {}).id;
       const old = dots.get(key);
       next.set(key, { id, x: old ? old.x : x, y: old ? old.y : y, tx: x, ty: y, type });
     }
@@ -343,7 +349,7 @@ function draw(now) {
       g.strokeStyle = '#c8372d'; g.lineWidth = 4; g.strokeRect(W * zone, H * zone, W * (1 - 2 * zone), H * (1 - 2 * zone));
     }
     for (const d of dots.values()) {
-      d.x += (d.tx - d.x) * .3; d.y += (d.ty - d.y) * .3;
+      d.x += (d.tx - d.x) * .2; d.y += (d.ty - d.y) * .2;
       if (d.id === myId) { g.beginPath(); g.arc(d.x, d.y, r * 1.25, 0, 7); g.fillStyle = '#c8372d33'; g.fill(); }
       g.save(); g.translate(d.x, d.y);
       const s = ph === 'bounce' ? ease(t * 2) : 1;
