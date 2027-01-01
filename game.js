@@ -357,7 +357,7 @@ function draw(now) {
       g.fillStyle = '#000'; g.fillText(EMOJI[d.type], 0, 0); g.restore();
       text(nameOf(d.id), d.x, d.y + r + 12, Math.round(Math.max(20, 9 * W / (cv.clientWidth || W))));
     }
-    if (ph === 'bounce') text(secs, W - 50, 40, 36);
+    if (ph === 'bounce') text(secs, W - 50, 90, 36);
   } else if (ph === 'duel' || ph === 'keep' || ph === 'reveal') {
     const pair = view.face.map(id => view.players.find(p => p.id === id));
     if (!pair[0] || !pair[1]) return;
