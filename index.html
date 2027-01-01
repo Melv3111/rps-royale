@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RPS Royale</title>
+<style>
+*{box-sizing:border-box}
+:root{--paper:#f7f7f5;--card:#fff;--ink:#1c1c1e;--muted:#66666b;--line:#1c1c1e1a;--red:#c8372d}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif;text-align:center;padding:12px}
+.hidden{display:none!important}
+#menu{max-width:320px;margin:0 auto;padding-top:12vh;text-align:left}
+h1{font-size:40px;line-height:1.1;font-weight:600;margin:0 0 8px}
+p{margin:0 0 24px;color:var(--muted)}
+input,button{font:inherit;height:48px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{font-weight:500;cursor:pointer;transition:background-color .15s}
+button:hover{background:#eeeeeb}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
+.primary:hover{background:#3a3a3e}
+.stack{display:flex;flex-direction:column;gap:8px}
+.join{display:flex;gap:8px;margin-top:16px}
+.join input{flex:1;min-width:0;font-variant-numeric:tabular-nums}
+#status{margin-top:12px;color:var(--red);min-height:24px}
+#code{font:600 24px ui-monospace,monospace;letter-spacing:.2em}
+#info{color:var(--muted);margin-left:12px}
+canvas{display:block;margin:8px auto;border:1px solid var(--line);border-radius:12px;touch-action:none;width:min(100%,calc((100vh - 176px)*.75));aspect-ratio:3/4;background:var(--card) linear-gradient(var(--line) 1px,transparent 1px) 0 0/100% 2.5%;background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:24px 24px}
+#picks{display:flex;justify-content:center;gap:12px}
+.pick{font-size:32px;width:72px;height:64px;padding:0}
+.pick.on{border:2px solid var(--red);background:#c8372d14}
+</style>
+</head>
+<body>
+<section id="menu">
+  <h1>RPS Royale</h1>
+  <p>Pick a hand, drop in, be the last one left</p>
+  <div class="stack">
+    <input id="name" maxlength="12" placeholder="Your name" aria-label="Your name">
+    <button id="hostBtn" class="primary">Host a game</button>
+  </div>
+  <div class="join"><input id="codeIn" inputmode="numeric" maxlength="4" placeholder="4-digit code" aria-label="4-digit code"><button id="joinBtn">Join</button></div>
+  <div id="status" role="status"></div>
+</section>
+<section id="room" class="hidden">
+  <div>Code <b id="code" style="font-size:1.5rem;letter-spacing:.2em"></b> · <span id="info"></span></div>
+  <canvas id="map" width="600" height="800"></canvas>
+  <div id="picks">
+    <button class="pick" data-p="r" aria-label="Rock">🪨</button><button class="pick" data-p="p" aria-label="Paper">📄</button><button class="pick" data-p="s" aria-label="Scissors">✂️</button>
+  </div>
+  <button id="startBtn" class="primary hidden">Start game</button>
+</section>
+<script src="peerjs.min.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
