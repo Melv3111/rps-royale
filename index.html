@@ -29,6 +29,8 @@ canvas{display:block;margin:8px auto;border:1px solid var(--line);border-radius:
 #picks{display:flex;justify-content:center;gap:12px}
 .pick{font-size:32px;width:72px;height:64px;padding:0}
 .pick.on{border:2px solid var(--red);background:#c8372d14}
+label{display:flex;align-items:center;gap:8px;color:var(--muted)}
+#hostOnly{width:20px;height:20px;padding:0}
 </style>
 </head>
 <body>
@@ -38,6 +40,7 @@ canvas{display:block;margin:8px auto;border:1px solid var(--line);border-radius:
   <div class="stack">
     <input id="name" maxlength="12" placeholder="Your name" aria-label="Your name">
     <button id="hostBtn" class="primary">Host a game</button>
+    <label><input id="hostOnly" type="checkbox"> Host only, I'm not playing</label>
   </div>
   <div class="join"><input id="codeIn" inputmode="numeric" maxlength="4" placeholder="4-digit code" aria-label="4-digit code"><button id="joinBtn">Join</button></div>
   <div id="status" role="status"></div>

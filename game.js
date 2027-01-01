@@ -40,7 +40,7 @@ function host(tries = 0) {
   const code = String(1000 + Math.random() * 9000 | 0);
   peer = newPeer(PREFIX + code);
   peer.on('open', id => {
-    isHost = true; myId = id; conns.clear(); players = [fresh(id, myName())]; phase = 'lobby';
+    isHost = true; myId = id; conns.clear(); players = $('hostOnly').checked ? [] : [fresh(id, myName())]; phase = 'lobby';
     enter(code); sync();
   });
   peer.on('connection', conn => {
