@@ -25,12 +25,27 @@ button:disabled{opacity:.4;cursor:default}
 #status{margin-top:12px;color:var(--red);min-height:24px}
 #code{font:600 24px ui-monospace,monospace;letter-spacing:.2em}
 #info{color:var(--muted);margin-left:12px}
-canvas{display:block;margin:8px auto;border:1px solid var(--line);border-radius:12px;touch-action:none;width:min(100%,calc((100vh - 176px)*.75));aspect-ratio:3/4;background:var(--card) linear-gradient(var(--line) 1px,transparent 1px) 0 0/100% 2.5%;background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:24px 24px}
-#picks{display:flex;justify-content:center;gap:12px}
+canvas{display:block;border:1px solid var(--line);border-radius:12px;touch-action:none;width:min(100%,calc((100dvh - 200px)*16/9));aspect-ratio:16/9;background-color:var(--card);background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:24px 24px}
+.stage{display:flex;flex-direction:column;align-items:center;gap:8px}
+#side{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:12px}
+#slots,#picks,#keep,#setup{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:8px}
+#turn{margin-top:12px;color:var(--muted)}
+@media (orientation:landscape){
+  #turn{display:none}
+  .stage{flex-direction:row;justify-content:center}
+  canvas{width:min(calc(100vw - 184px),calc((100dvh - 64px)*16/9))}
+  #side{flex-direction:column;flex-wrap:nowrap;width:152px;gap:8px}
+  #picks,#keep,#setup{flex-direction:column}
+  .pick{height:56px}
+}
 .pick{font-size:32px;width:72px;height:64px;padding:0}
 .pick.on{border:2px solid var(--red);background:#c8372d14}
 label{display:flex;align-items:center;gap:8px;color:var(--muted)}
 #hostOnly{width:20px;height:20px;padding:0}
+select{font:inherit;height:40px;border-radius:8px;border:1px solid var(--line);padding:0 8px}
+.slot{padding:0 12px;height:40px}
+.slot.on{border:2px solid var(--red)}
+.hidden,#side .hidden{display:none}
 </style>
 </head>
 <body>
@@ -47,11 +62,22 @@ label{display:flex;align-items:center;gap:8px;color:var(--muted)}
 </section>
 <section id="room" class="hidden">
   <div>Code <b id="code" style="font-size:1.5rem;letter-spacing:.2em"></b> · <span id="info"></span></div>
-  <canvas id="map" width="600" height="800"></canvas>
-  <div id="picks">
-    <button class="pick" data-p="r" aria-label="Rock">🪨</button><button class="pick" data-p="p" aria-label="Paper">📄</button><button class="pick" data-p="s" aria-label="Scissors">✂️</button>
+  <div class="stage">
+    <canvas id="map" width="1280" height="720"></canvas>
+    <div id="side">
+      <div id="slots" class="hidden"><button class="slot" data-k="0"></button><button class="slot" data-k="1"></button></div>
+      <div id="picks" class="hidden">
+        <button class="pick" data-p="r" aria-label="Rock">🪨</button><button class="pick" data-p="p" aria-label="Paper">📄</button><button class="pick" data-p="s" aria-label="Scissors">✂️</button>
+      </div>
+      <div id="keep" class="hidden"><button class="pick" data-k="0"></button><button class="pick" data-k="1"></button></div>
+      <div id="setup" class="hidden">
+        <label>Rounds <select id="rounds"><option>3</option><option selected>5</option><option>8</option><option>12</option></select></label>
+        <label><input id="twoHands" type="checkbox"> Two-hand final</label>
+        <button id="startBtn" class="primary">Start game</button>
+      </div>
+    </div>
   </div>
-  <button id="startBtn" class="primary hidden">Start game</button>
+  <div id="turn">Turn your phone sideways for a bigger arena</div>
 </section>
 <script src="peerjs.min.js"></script>
 <script src="game.js"></script>

@@ -1,14 +1,14 @@
 const PREFIX = 'rps-royale-v1-';
-const W = 600, H = 800, PICK = 10, BOUNCE = 20, DUEL = 8;
+const W = 1280, H = 720, PICK = 10, BOUNCE = 20, DUEL = 8;
 const EMOJI = { r: '🪨', p: '📄', s: '✂️' }, BEATS = { r: 's', p: 'r', s: 'p' }, TYPES = ['r', 'p', 's'];
 const $ = id => document.getElementById(id);
 const cv = $('map'), g = cv.getContext('2d');
 const anyType = () => TYPES[Math.random() * 3 | 0];
-const radius = n => Math.max(14, Math.min(34, 190 / Math.sqrt(Math.max(1, n))));
+const radius = n => Math.max(13, Math.min(40, 260 / Math.sqrt(Math.max(1, n))));
 
 let peer = null, isHost = false, myId = null, hostConn = null, heard = 0;
 let view = { phase: 'lobby', players: [], face: [] }, endAt = 0, since = 0;
-let dots = new Map(), fx = [], myPick = null, mySpot = null;
+let dots = new Map(), fx = [], mine = [{}, {}], slot = 0;
 
 const myName = () => $('name').value.trim().slice(0, 12) || 'Player';
 const status = t => $('status').textContent = t;
@@ -28,12 +28,12 @@ function enter(code) {
 }
 
 const conns = new Map();
-let players = [], phase = 'lobby', face = [], phaseEnd = 0, phaseStart = 0, sent = 0, tick = 0;
+let round = 0, rounds = 5, quota = 0, balls = [], two = false, players = [], phase = 'lobby', face = [], phaseEnd = 0, phaseStart = 0, sent = 0, tick = 0;
 const find = id => players.find(p => p.id === id);
-const alive = () => players.filter(p => p.alive);
+const alive = () => players.filter(p => p.lives > 0);
 const broadcast = m => conns.forEach(c => c.open && c.send(m));
 const emit = m => { broadcast(m); receive(m); };
-const fresh = (id, name) => ({ id, name, alive: false, pick: null, spot: null, x: 0, y: 0, vx: 0, vy: 0 });
+const fresh = (id, name) => ({ id, name, lives: 0, picks: [], spots: [], pick: null });
 
 function host(tries = 0) {
   busy(true); status('Creating room…');
@@ -66,82 +66,98 @@ function host(tries = 0) {
 function leave(id) {
   if (!conns.delete(id)) return;
   players = players.filter(p => p.id !== id);
+  balls = balls.filter(b => b.id !== id);
   const n = alive().length;
   if (phase !== 'lobby' && phase !== 'over') {
     if (n < 2) return win();
-    if (n === 2 && !(phase.startsWith('duel') && !face.includes(id))) return duel();
+    if (n === 2 && !(['duel', 'keep', 'reveal'].includes(phase) && !face.includes(id))) return duel();
   }
   sync();
 }
 
 function action(id, m) {
   const p = find(id);
-  if (!p || !p.alive || (phase !== 'pick' && phase !== 'duel')) return;
-  if (TYPES.includes(m.pick)) p.pick = m.pick;
-  if (phase === 'pick' && Array.isArray(m.spot) && m.spot.every(Number.isFinite))
-    p.spot = [Math.min(W - 20, Math.max(20, m.spot[0])), Math.min(H - 20, Math.max(20, m.spot[1]))];
+  if (!p || p.lives < 1) return;
+  if (phase === 'keep') {
+    if ((m.keep === 0 || m.keep === 1) && face.includes(id)) p.pick = p.picks[m.keep];
+    return;
+  }
+  const k = m.slot === 1 ? 1 : 0;
+  if (phase === 'pick' && k < p.lives) {
+    if (TYPES.includes(m.pick)) p.picks[k] = m.pick;
+    if (Array.isArray(m.spot) && m.spot.every(Number.isFinite))
+      p.spots[k] = [Math.min(W - 20, Math.max(20, m.spot[0])), Math.min(H - 40, Math.max(20, m.spot[1]))];
+  } else if (phase === 'duel' && face.includes(id) && TYPES.includes(m.pick)) p.picks[two ? k : 0] = m.pick;
 }
 
 function setPhase(name, seconds) {
   phase = name; phaseStart = Date.now(); phaseEnd = phaseStart + seconds * 1000; sync();
 }
 function sync() {
+  const shown = phase === 'keep' || phase === 'reveal';
   emit({
-    t: 'state', phase, face, secs: Math.max(0, (phaseEnd - Date.now()) / 1000),
-    players: players.map(p => ({ id: p.id, name: p.name, alive: p.alive, pick: phase === 'reveal' && face.includes(p.id) ? p.pick : null }))
+    t: 'state', phase, face, round, rounds, two, secs: Math.max(0, (phaseEnd - Date.now()) / 1000),
+    players: players.map(p => ({
+      id: p.id, name: p.name, lives: p.lives, alive: p.lives > 0,
+      pick: phase === 'reveal' && face.includes(p.id) ? p.pick : null,
+      hands: shown && face.includes(p.id) ? p.picks : null
+    }))
   });
 }
 function start() {
   if (players.length < 2) return;
-  players.forEach(p => p.alive = true);
+  players.forEach(p => p.lives = 2);
+  round = 0; rounds = Number($('rounds').value); two = $('twoHands').checked;
   nextRound();
 }
 function nextRound() {
   if (alive().length === 2) return duel();
-  players.forEach(p => { p.pick = null; p.spot = null; });
-  face = []; setPhase('pick', PICK);
+  players.forEach(p => { p.picks = []; p.spots = []; });
+  face = []; round++; setPhase('pick', PICK);
 }
 function duel() {
   face = alive().map(p => p.id);
-  players.forEach(p => p.pick = null);
+  players.forEach(p => { p.picks = []; p.pick = null; });
   setPhase('duel', DUEL);
 }
 function win() { phase = 'over'; face = alive().map(p => p.id); phaseEnd = 0; sync(); }
 
 function launch() {
-  for (const p of alive()) {
-    p.pick = p.pick || anyType();
-    [p.x, p.y] = p.spot || [40 + Math.random() * (W - 80), 40 + Math.random() * (H - 80)];
+  balls = [];
+  for (const p of alive()) for (let k = 0; k < p.lives; k++) {
+    const [x, y] = p.spots[k] || [40 + Math.random() * (W - 80), 40 + Math.random() * (H - 100)];
     const a = Math.PI / 4 + (Math.random() * 4 | 0) * Math.PI / 2 + (Math.random() - .5) * .5;
-    p.vx = Math.cos(a) * 130; p.vy = Math.sin(a) * 130;
+    balls.push({ key: p.id + k, id: p.id, pick: p.picks[k] || anyType(), x, y, vx: Math.cos(a) * 190, vy: Math.sin(a) * 190, dead: false });
   }
+  quota = Math.max(1, Math.ceil((balls.length - 2) / Math.max(1, rounds - round + 1)));
   setPhase('bounce', BOUNCE);
 }
 
 function move(dt) {
-  const list = alive(), r = radius(list.length), age = (Date.now() - phaseStart) / 1000;
+  const list = balls.filter(b => !b.dead), r = radius(list.length), age = (Date.now() - phaseStart) / 1000;
   const speed = age > 12 ? 1 + (age - 12) * .15 : 1;
   for (const p of list) {
     p.x += p.vx * speed * dt; p.y += p.vy * speed * dt;
     if (p.x < r) { p.x = r; p.vx = Math.abs(p.vx); }
     if (p.x > W - r) { p.x = W - r; p.vx = -Math.abs(p.vx); }
     if (p.y < r) { p.y = r; p.vy = Math.abs(p.vy); }
-    if (p.y > H - r - 20) { p.y = H - r - 20; p.vy = -Math.abs(p.vy); }
+    if (p.y > H - r - 24) { p.y = H - r - 24; p.vy = -Math.abs(p.vy); }
   }
   if (age < 1.5) return;
   for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
     const a = list[i], b = list[j];
-    if (!a.alive || !b.alive) continue;
+    if (a.dead || b.dead) continue;
     const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
     if (d >= r * 2) continue;
-    if (a.pick === b.pick) {
+    if (a.id === b.id || a.pick === b.pick || quota < 1 || alive().length < 3) {
       const nx = d ? dx / d : 1, ny = d ? dy / d : 0;
       const along = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
       if (along > 0) { a.vx -= along * nx; a.vy -= along * ny; b.vx += along * nx; b.vy += along * ny; }
     } else {
       const [winner, loser] = BEATS[a.pick] === b.pick ? [a, b] : [b, a];
-      loser.alive = false;
-      emit({ t: 'boom', x: loser.x, y: loser.y, win: winner.pick, lose: loser.pick, name: loser.name });
+      const owner = find(loser.id);
+      loser.dead = true; owner.lives--; quota--;
+      emit({ t: 'boom', x: loser.x, y: loser.y, win: winner.pick, lose: loser.pick, name: owner.name, left: owner.lives });
     }
   }
 }
@@ -152,26 +168,32 @@ setInterval(() => {
   if (!isHost) return;
   if (phase === 'pick' && now >= phaseEnd) launch();
   else if (phase === 'bounce') {
-    const before = alive().length;
+    const count = () => balls.filter(b => !b.dead).length;
+    const before = count();
     for (let left = dt; left > 0 && alive().length > 2; left -= .02) move(Math.min(left, .02));
-    const list = alive();
+    const list = balls.filter(b => !b.dead);
     if (list.length < before) sync();
-    emit({ t: 'pos', dots: list.map(p => [p.id, Math.round(p.x), Math.round(p.y), p.pick]) });
-    const stale = now - phaseStart > 3000 && list.every(p => p.pick === list[0].pick);
-    if (list.length < 2) win();
-    else if (list.length === 2) { setPhase('pause', 1.5); }
-    else if (now >= phaseEnd || stale) setPhase('pause', 1.5);
+    emit({ t: 'pos', dots: list.map(b => [b.key, b.id, Math.round(b.x), Math.round(b.y), b.pick]) });
+    const stale = now - phaseStart > 3000 && list.every(b => b.pick === list[0].pick);
+    if (alive().length < 2) win();
+    else if (alive().length === 2 || now >= phaseEnd || stale || quota < 1) setPhase('pause', 1.5);
   } else if (phase === 'pause' && now >= phaseEnd) nextRound();
   else if (phase === 'duel') {
-    const two = face.map(find);
-    if (now >= phaseEnd || two.every(p => p.pick)) {
-      two.forEach(p => p.pick = p.pick || anyType());
+    const pair = face.map(find), need = two ? 2 : 1;
+    if (now >= phaseEnd || pair.every(p => p.picks.filter(Boolean).length === need)) {
+      pair.forEach(p => { for (let k = 0; k < need; k++) p.picks[k] = p.picks[k] || anyType(); if (!two) p.pick = p.picks[0]; });
+      if (two) setPhase('keep', DUEL); else setPhase('reveal', 4);
+    }
+  } else if (phase === 'keep') {
+    const pair = face.map(find);
+    if (now >= phaseEnd || pair.every(p => p.pick)) {
+      pair.forEach(p => p.pick = p.pick || p.picks[Math.random() * 2 | 0]);
       setPhase('reveal', 4);
     }
   } else if (phase === 'reveal' && now >= phaseEnd) {
     const [a, b] = face.map(find);
     if (a.pick === b.pick) return duel();
-    (BEATS[a.pick] === b.pick ? b : a).alive = false;
+    (BEATS[a.pick] === b.pick ? b : a).lives = 0;
     win();
   }
   if (now - sent > 3000) { sent = now; broadcast({ t: 'ping' }); }
@@ -202,39 +224,73 @@ addEventListener('pagehide', () => peer && peer.destroy());
 function receive(m) {
   if (m.t === 'pos') {
     const next = new Map();
-    for (const [id, x, y, type] of m.dots) {
-      const old = dots.get(id);
-      next.set(id, { x: old ? old.x : x, y: old ? old.y : y, tx: x, ty: y, type });
+    for (const [key, id, x, y, type] of m.dots) {
+      const old = dots.get(key);
+      next.set(key, { id, x: old ? old.x : x, y: old ? old.y : y, tx: x, ty: y, type });
     }
     dots = next;
   } else if (m.t === 'boom') {
     fx.push({ ...m, at: performance.now() });
   } else if (m.t === 'state') {
-    if (m.phase !== view.phase) {
+    const changed = m.phase !== view.phase;
+    if (changed) {
       since = performance.now();
-      if (m.phase === 'pick' || m.phase === 'duel') { myPick = null; mySpot = null; dots = new Map(); paintPicks(); }
+      if (m.phase === 'pick' || m.phase === 'duel') { mine = [{}, {}]; slot = 0; dots = new Map(); }
     }
     view = m; endAt = performance.now() + m.secs * 1000;
-    const me = view.players.find(p => p.id === myId);
-    const choosing = me && me.alive && (m.phase === 'pick' || m.phase === 'duel');
-    $('picks').classList.toggle('hidden', !choosing);
-    $('startBtn').classList.toggle('hidden', !(isHost && (m.phase === 'lobby' || m.phase === 'over')));
-    $('startBtn').disabled = m.players.length < 2;
-    $('startBtn').textContent = m.phase === 'over' ? 'Play again' : 'Start game';
-    const left = m.players.filter(p => p.alive).length;
-    $('info').textContent = m.phase === 'lobby' ? m.players.length + ' joined' : left + ' left' + (me && !me.alive ? ' · you are watching' : '');
+    panel(changed);
   }
 }
 
+const meNow = () => view.players.find(p => p.id === myId);
+const slotCount = () => view.phase === 'pick' ? meNow().lives : view.two ? 2 : 1;
+
+function panel(changed) {
+  const m = view, me = meNow(), live = me && me.alive, fighting = m.face.includes(myId);
+  const choosing = live && (m.phase === 'pick' || (m.phase === 'duel' && fighting));
+  $('picks').classList.toggle('hidden', !choosing);
+  $('slots').classList.toggle('hidden', !choosing || slotCount() < 2);
+  $('keep').classList.toggle('hidden', !(m.phase === 'keep' && fighting));
+  if (m.phase === 'keep' && fighting && changed)
+    document.querySelectorAll('#keep button').forEach(b => { b.textContent = EMOJI[me.hands[b.dataset.k]]; b.classList.remove('on'); });
+  $('setup').classList.toggle('hidden', !(isHost && (m.phase === 'lobby' || m.phase === 'over')));
+  $('startBtn').disabled = m.players.length < 2;
+  $('startBtn').textContent = m.phase === 'over' ? 'Play again' : 'Start game';
+  const left = m.players.filter(p => p.alive).length;
+  const inRound = m.phase === 'pick' || m.phase === 'bounce' || m.phase === 'pause';
+  $('info').textContent = m.phase === 'lobby' ? m.players.length + ' joined'
+    : (inRound ? 'Round ' + m.round + (m.round > m.rounds ? ' (extra)' : ' of ' + m.rounds) + ' · ' : '') + left + ' left' + (me && !me.alive ? ' · you are watching' : '');
+  if (choosing) paint();
+}
+
 const send = m => isHost ? action(myId, m) : hostConn && hostConn.send(m);
-const paintPicks = () => document.querySelectorAll('.pick').forEach(b => b.classList.toggle('on', b.dataset.p === myPick));
-document.querySelectorAll('.pick').forEach(b => b.onclick = () => { myPick = b.dataset.p; paintPicks(); send({ pick: myPick }); });
+function paint() {
+  document.querySelectorAll('.slot').forEach(b => {
+    const k = Number(b.dataset.k), c = mine[k];
+    b.textContent = (k + 1) + ' ' + (c.pick ? EMOJI[c.pick] : '?');
+    b.classList.toggle('on', k === slot);
+  });
+  document.querySelectorAll('#picks .pick').forEach(b => b.classList.toggle('on', b.dataset.p === mine[slot].pick));
+}
+function advance() {
+  const done = c => c.pick && (view.phase === 'duel' || c.spot);
+  if (slotCount() === 2 && done(mine[slot]) && !done(mine[1 - slot])) slot = 1 - slot;
+  paint();
+}
+document.querySelectorAll('.slot').forEach(b => b.onclick = () => { slot = Number(b.dataset.k); paint(); });
+document.querySelectorAll('#picks .pick').forEach(b => b.onclick = () => {
+  mine[slot].pick = b.dataset.p; send({ slot, pick: b.dataset.p }); advance();
+});
+document.querySelectorAll('#keep button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#keep button').forEach(x => x.classList.toggle('on', x === b));
+  send({ keep: Number(b.dataset.k) });
+});
 cv.addEventListener('pointerdown', e => {
-  const me = view.players.find(p => p.id === myId);
+  const me = meNow();
   if (view.phase !== 'pick' || !me || !me.alive) return;
   const r = cv.getBoundingClientRect();
-  mySpot = [(e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H];
-  send({ spot: mySpot });
+  const spot = [(e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H];
+  mine[slot].spot = spot; send({ slot, spot }); advance();
 });
 $('hostBtn').onclick = () => host();
 $('joinBtn').onclick = join;
@@ -242,7 +298,7 @@ $('startBtn').onclick = start;
 
 function text(t, x, y, size, color = '#1c1c1e', angle = 0) {
   g.save(); g.translate(x, y); g.rotate(angle);
-  g.font = (size > 40 ? '' : '600 ') + size + 'px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = (size > 44 ? '' : '600 ') + size + 'px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillStyle = color; g.fillText(t, 0, 0); g.restore();
 }
 const nameOf = id => (view.players.find(p => p.id === id) || {}).name || '';
@@ -253,51 +309,54 @@ function draw(now) {
   g.clearRect(0, 0, W, H);
   const t = (now - since) / 1000, secs = Math.max(0, Math.ceil((endAt - now) / 1000)), ph = view.phase;
   if (ph === 'lobby') {
-    text('Waiting to start…', W / 2, 60, 32);
-    view.players.slice(0, 40).forEach((p, i) =>
-      text(p.name, 160 + (i % 2) * 280, 130 + (i >> 1) * 32 + Math.sin(now / 300 + i) * 3, 24));
-    if (view.players.length > 40) text('+' + (view.players.length - 40) + ' more', W / 2, 775, 22);
+    text('Waiting to start', W / 2, 70, 44);
+    view.players.slice(0, 60).forEach((p, i) =>
+      text(p.name, 160 + (i % 5) * 240, 160 + Math.floor(i / 5) * 42 + Math.sin(now / 300 + i) * 3, 28));
+    if (view.players.length > 60) text('+' + (view.players.length - 60) + ' more', W / 2, 690, 28);
   } else if (ph === 'pick') {
-    const me = view.players.find(p => p.id === myId);
-    text(me && me.alive ? 'Pick, then tap your spot' : 'Players are picking…', W / 2, 60, 30);
-    text(secs, W / 2, H / 2, 140, '#1c1c1e1f');
-    if (mySpot) {
-      const s = 60 * ease(t * 3) + Math.sin(now / 150) * 4;
-      text(myPick ? EMOJI[myPick] : '📍', mySpot[0], mySpot[1], Math.max(41, s));
-    }
+    const me = meNow(), live = me && me.alive;
+    text(!live ? 'Players are picking' : me.lives === 2 ? 'Pick a hand and tap a spot for both pieces' : 'One piece left, pick and tap a spot', W / 2, 60, 36);
+    text(secs, W / 2, H / 2, 180, '#1c1c1e1f');
+    if (live) mine.slice(0, me.lives).forEach((c, k) => {
+      if (!c.spot) return;
+      text(c.pick ? EMOJI[c.pick] : '📍', c.spot[0], c.spot[1], 64 + Math.sin(now / 150 + k) * 4);
+      text(k + 1, c.spot[0], c.spot[1] + 50, 24, '#c8372d');
+    });
   } else if (ph === 'bounce' || ph === 'pause') {
     const r = radius(dots.size);
-    for (const [id, d] of dots) {
+    for (const d of dots.values()) {
       d.x += (d.tx - d.x) * .3; d.y += (d.ty - d.y) * .3;
-      if (id === myId) { g.beginPath(); g.arc(d.x, d.y, r * 1.25, 0, 7); g.fillStyle = '#c8372d33'; g.fill(); }
+      if (d.id === myId) { g.beginPath(); g.arc(d.x, d.y, r * 1.25, 0, 7); g.fillStyle = '#c8372d33'; g.fill(); }
       g.save(); g.translate(d.x, d.y);
       const s = ph === 'bounce' ? ease(t * 2) : 1;
       g.scale(s, s); g.font = r * 1.8 + 'px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillStyle = '#000'; g.fillText(EMOJI[d.type], 0, 0); g.restore();
-      text(nameOf(id), d.x, d.y + r + 10, 16);
+      text(nameOf(d.id), d.x, d.y + r + 12, 20);
     }
-    if (ph === 'bounce') text(secs, W - 40, 30, 28);
-  } else if (ph === 'duel' || ph === 'reveal') {
-    const [a, b] = view.face.map(id => view.players.find(p => p.id === id));
-    if (!a || !b) return;
+    if (ph === 'bounce') text(secs, W - 50, 40, 36);
+  } else if (ph === 'duel' || ph === 'keep' || ph === 'reveal') {
+    const pair = view.face.map(id => view.players.find(p => p.id === id));
+    if (!pair[0] || !pair[1]) return;
+    const [a, b] = pair;
     const shaking = ph === 'reveal' && t < 1.8, shown = ph === 'reveal' && !shaking;
     const bob = shaking ? -Math.abs(Math.sin(t * Math.PI / .6)) * 70 : 0;
-    const clash = shown ? ease((t - 1.8) * 3) * 50 : 0;
-    text('Final duel', W / 2, 50, 38, '#c8372d');
-    text(a.name, W / 2, 110, 30); text(b.name, W / 2, 720, 30);
-    text(shown ? EMOJI[a.pick] : '✊', W / 2, 230 + clash - bob, 150);
-    text(shown ? EMOJI[b.pick] : '✊', W / 2, 590 - clash + bob, 150);
-    const word = ph === 'duel' ? 'Choose ' + secs : shaking ? ['Rock…', 'Paper…', 'Scissors'][Math.min(2, t / .6 | 0)]
-      : a.pick === b.pick ? 'Tie, go again' : '💥';
-    text(word, W / 2, H / 2, 44);
+    const clash = shown ? ease((t - 1.8) * 3) * 80 : 0;
+    text('Final duel', W / 2, 60, 48, '#c8372d');
+    text(a.name, 300, 160, 40); text(b.name, W - 300, 160, 40);
+    const hand = p => ph === 'keep' ? p.hands.map(h => EMOJI[h]).join(' ') : shown ? EMOJI[p.pick] : '✊';
+    const size = ph === 'keep' ? 120 : 200;
+    text(hand(a), 300 + clash, 380 + bob, size);
+    text(hand(b), W - 300 - clash, 380 + bob, size);
+    const word = ph === 'duel' ? (view.two ? 'Throw two  ' : 'Choose  ') + secs : ph === 'keep' ? 'Keep one  ' + secs
+      : shaking ? ['Rock', 'Paper', 'Scissors'][Math.min(2, t / .6 | 0)] : a.pick === b.pick ? 'Tie, go again' : '💥';
+    text(word, W / 2, 620, 56);
   } else if (ph === 'over') {
-    for (let i = 0; i < 90; i++) {
-      g.fillStyle = ['#c8372d', '#1c1c1e', '#a1a1a6'][i % 4];
-      g.fillRect((i * 97) % W + Math.sin(now / 500 + i) * 20, (i * 53 + now / (4 + i % 5)) % H, 9, 14);
+    for (let i = 0; i < 120; i++) {
+      g.fillStyle = ['#c8372d', '#1c1c1e', '#a1a1a6'][i % 3];
+      g.fillRect((i * 97) % W + Math.sin(now / 500 + i) * 20, (i * 53 + now / (4 + i % 5)) % H, 10, 16);
     }
-    const s = ease(t);
-    text('🏆', W / 2, 300, Math.max(41, 180 * s));
-    text(nameOf(view.face[0]) + ' wins', W / 2, 480, 48);
+    text('🏆', W / 2, 260, Math.max(45, 220 * ease(t)));
+    text(nameOf(view.face[0]) + ' wins', W / 2, 480, 72);
   }
   fx = fx.filter(f => now - f.at < 1200);
   for (const f of fx) {
@@ -309,7 +368,7 @@ function draw(now) {
     }
     if (k < .35) text('💥', f.x, f.y, 60 + k * 150);
     text(EMOJI[f.lose], f.x, f.y - Math.sin(k * 3) * 90, 55, '#000', k * 12);
-    text(f.name + ' is out', f.x, f.y + 45 - k * 40, 22, '#c8372d');
+    text(f.name + (f.left ? ' lost a piece' : ' is out'), f.x, f.y + 45 - k * 40, 22, '#c8372d');
     g.globalAlpha = 1;
   }
 }
