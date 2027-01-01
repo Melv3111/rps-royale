@@ -328,10 +328,18 @@ function draw(now) {
   g.save();
   if (!arena) g.scale(1.5, 1.5);
   if (ph === 'lobby') {
-    text('Waiting to start', 640, 70, 44);
-    view.players.slice(0, 60).forEach((p, i) =>
-      text(p.name, 160 + (i % 5) * 240, 160 + Math.floor(i / 5) * 42 + Math.sin(now / 300 + i) * 3, 28));
-    if (view.players.length > 60) text('+' + (view.players.length - 60) + ' more', 640, 690, 28);
+    const site = (location.host + location.pathname).replace(/index\.html$/, '').replace(/\/$/, '');
+    if (isHost) {
+      text('1. On your phone, go to', 640, 50, 32, '#66666b');
+      text(site, 640, 112, site.length > 34 ? 44 : 56);
+      text('2. Type your name and this code, then tap Join', 640, 190, 32, '#66666b');
+      text($('code').textContent.split('').join(' '), 640, 290, 130, '#c8372d');
+      text(view.players.length + ' joined', 640, 390, 32);
+    } else text('You are in. Waiting for the host', 640, 70, 44);
+    const top = isHost ? 440 : 160, max = isHost ? 30 : 60;
+    view.players.slice(0, max).forEach((p, i) =>
+      text(p.name, 160 + (i % 5) * 240, top + Math.floor(i / 5) * 42 + Math.sin(now / 300 + i) * 3, 28));
+    if (view.players.length > max) text('+' + (view.players.length - max) + ' more', 640, 700, 28);
   } else if (ph === 'pick') {
     const me = meNow(), live = me && me.alive;
     text(!live ? 'Players are picking' : me.lives === 2 ? 'Pick a hand and tap a spot for both pieces' : 'One piece left, pick and tap a spot', W / 2, 60, 36);
