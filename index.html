@@ -46,6 +46,10 @@ select{font:inherit;height:40px;border-radius:8px;border:1px solid var(--line);p
 .slot{padding:0 12px;height:40px}
 .slot.on{border:2px solid var(--red)}
 .hidden,#side .hidden{display:none}
+body.big{padding:0;overflow:hidden}
+body.big #head,body.big #side,body.big #turn{display:none}
+body.big .stage{height:100dvh;justify-content:center;align-items:center;gap:0}
+body.big canvas{width:min(100vw,calc(100dvh*16/9));border:0;border-radius:0}
 </style>
 </head>
 <body>
@@ -61,9 +65,9 @@ select{font:inherit;height:40px;border-radius:8px;border:1px solid var(--line);p
   <div id="status" role="status"></div>
 </section>
 <section id="room" class="hidden">
-  <div>Code <b id="code" style="font-size:1.5rem;letter-spacing:.2em"></b> · <span id="info"></span></div>
+  <div id="head">Code <b id="code" style="font-size:1.5rem;letter-spacing:.2em"></b> · <span id="info"></span></div>
   <div class="stage">
-    <canvas id="map" width="1280" height="720"></canvas>
+    <canvas id="map" width="1920" height="1080"></canvas>
     <div id="side">
       <div id="slots" class="hidden"><button class="slot" data-k="0"></button><button class="slot" data-k="1"></button></div>
       <div id="picks" class="hidden">

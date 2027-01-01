@@ -1,10 +1,12 @@
 const PREFIX = 'rps-royale-v1-';
-const W = 1280, H = 720, PICK = 10, BOUNCE = 20, DUEL = 8;
+const W = 1920, H = 1080, PICK = 10, BOUNCE = 25, DUEL = 8;
 const EMOJI = { r: '🪨', p: '📄', s: '✂️' }, BEATS = { r: 's', p: 'r', s: 'p' }, TYPES = ['r', 'p', 's'];
 const $ = id => document.getElementById(id);
 const cv = $('map'), g = cv.getContext('2d');
 const anyType = () => TYPES[Math.random() * 3 | 0];
-const radius = n => Math.max(13, Math.min(40, 260 / Math.sqrt(Math.max(1, n))));
+const shrink = age => Math.max(0, Math.min(1, (age - 7) / 13)) * .34;
+let zone = 0;
+const radius = n => Math.max(16, Math.min(30, 170 / Math.sqrt(Math.max(1, n))));
 
 let peer = null, isHost = false, myId = null, hostConn = null, heard = 0;
 let view = { phase: 'lobby', players: [], face: [] }, endAt = 0, since = 0;
@@ -21,6 +23,7 @@ function fail(message) {
   if (old) old.destroy();
   $('room').classList.add('hidden'); $('menu').classList.remove('hidden');
   busy(false); status(message);
+  document.body.classList.remove('big');
 }
 function enter(code) {
   $('menu').classList.add('hidden'); $('room').classList.remove('hidden');
@@ -127,21 +130,22 @@ function launch() {
   for (const p of alive()) for (let k = 0; k < p.lives; k++) {
     const [x, y] = p.spots[k] || [40 + Math.random() * (W - 80), 40 + Math.random() * (H - 100)];
     const a = Math.PI / 4 + (Math.random() * 4 | 0) * Math.PI / 2 + (Math.random() - .5) * .5;
-    balls.push({ key: p.id + k, id: p.id, pick: p.picks[k] || anyType(), x, y, vx: Math.cos(a) * 190, vy: Math.sin(a) * 190, dead: false });
+    balls.push({ key: p.id + k, id: p.id, pick: p.picks[k] || anyType(), x, y, vx: Math.cos(a) * 110, vy: Math.sin(a) * 110, dead: false });
   }
-  quota = Math.max(1, Math.ceil((balls.length - 2) / Math.max(1, rounds - round + 1)));
+  quota = Math.max(1, Math.ceil((alive().length - 2) / Math.max(1, rounds - round + 1)));
   setPhase('bounce', BOUNCE);
 }
 
 function move(dt) {
   const list = balls.filter(b => !b.dead), r = radius(list.length), age = (Date.now() - phaseStart) / 1000;
-  const speed = age > 12 ? 1 + (age - 12) * .15 : 1;
+  const speed = age > 15 ? 1 + (age - 15) * .1 : 1;
+  const left = W * shrink(age), top = H * shrink(age);
   for (const p of list) {
     p.x += p.vx * speed * dt; p.y += p.vy * speed * dt;
-    if (p.x < r) { p.x = r; p.vx = Math.abs(p.vx); }
-    if (p.x > W - r) { p.x = W - r; p.vx = -Math.abs(p.vx); }
-    if (p.y < r) { p.y = r; p.vy = Math.abs(p.vy); }
-    if (p.y > H - r - 24) { p.y = H - r - 24; p.vy = -Math.abs(p.vy); }
+    if (p.x < left + r) { p.x = left + r; p.vx = Math.abs(p.vx); }
+    if (p.x > W - left - r) { p.x = W - left - r; p.vx = -Math.abs(p.vx); }
+    if (p.y < top + r) { p.y = top + r; p.vy = Math.abs(p.vy); }
+    if (p.y > H - top - r - 24) { p.y = H - top - r - 24; p.vy = -Math.abs(p.vy); }
   }
   if (age < 1.5) return;
   for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
@@ -156,7 +160,8 @@ function move(dt) {
     } else {
       const [winner, loser] = BEATS[a.pick] === b.pick ? [a, b] : [b, a];
       const owner = find(loser.id);
-      loser.dead = true; owner.lives--; quota--;
+      loser.dead = true; owner.lives--;
+      if (!owner.lives) quota--;
       emit({ t: 'boom', x: loser.x, y: loser.y, win: winner.pick, lose: loser.pick, name: owner.name, left: owner.lives });
     }
   }
@@ -173,7 +178,7 @@ setInterval(() => {
     for (let left = dt; left > 0 && alive().length > 2; left -= .02) move(Math.min(left, .02));
     const list = balls.filter(b => !b.dead);
     if (list.length < before) sync();
-    emit({ t: 'pos', dots: list.map(b => [b.key, b.id, Math.round(b.x), Math.round(b.y), b.pick]) });
+    emit({ t: 'pos', zone: shrink((now - phaseStart) / 1000), dots: list.map(b => [b.key, b.id, Math.round(b.x), Math.round(b.y), b.pick]) });
     const stale = now - phaseStart > 3000 && list.every(b => b.pick === list[0].pick);
     if (alive().length < 2) win();
     else if (alive().length === 2 || now >= phaseEnd || stale || quota < 1) setPhase('pause', 1.5);
@@ -228,14 +233,14 @@ function receive(m) {
       const old = dots.get(key);
       next.set(key, { id, x: old ? old.x : x, y: old ? old.y : y, tx: x, ty: y, type });
     }
-    dots = next;
+    dots = next; zone = m.zone;
   } else if (m.t === 'boom') {
     fx.push({ ...m, at: performance.now() });
   } else if (m.t === 'state') {
     const changed = m.phase !== view.phase;
     if (changed) {
       since = performance.now();
-      if (m.phase === 'pick' || m.phase === 'duel') { mine = [{}, {}]; slot = 0; dots = new Map(); }
+      if (m.phase === 'pick' || m.phase === 'duel') { mine = [{}, {}]; slot = 0; dots = new Map(); zone = 0; }
     }
     view = m; endAt = performance.now() + m.secs * 1000;
     panel(changed);
@@ -254,6 +259,7 @@ function panel(changed) {
   if (m.phase === 'keep' && fighting && changed)
     document.querySelectorAll('#keep button').forEach(b => { b.textContent = EMOJI[me.hands[b.dataset.k]]; b.classList.remove('on'); });
   $('setup').classList.toggle('hidden', !(isHost && (m.phase === 'lobby' || m.phase === 'over')));
+  document.body.classList.toggle('big', isHost && !me && m.phase !== 'lobby' && m.phase !== 'over');
   $('startBtn').disabled = m.players.length < 2;
   $('startBtn').textContent = m.phase === 'over' ? 'Play again' : 'Start game';
   const left = m.players.filter(p => p.alive).length;
@@ -294,7 +300,11 @@ cv.addEventListener('pointerdown', e => {
 });
 $('hostBtn').onclick = () => host();
 $('joinBtn').onclick = join;
-$('startBtn').onclick = start;
+$('startBtn').onclick = () => {
+  const el = document.documentElement;
+  if (!meNow() && !document.fullscreenElement && el.requestFullscreen) el.requestFullscreen().catch(() => {});
+  start();
+};
 
 function text(t, x, y, size, color = '#1c1c1e', angle = 0) {
   g.save(); g.translate(x, y); g.rotate(angle);
@@ -308,11 +318,14 @@ function draw(now) {
   requestAnimationFrame(draw);
   g.clearRect(0, 0, W, H);
   const t = (now - since) / 1000, secs = Math.max(0, Math.ceil((endAt - now) / 1000)), ph = view.phase;
+  const arena = ph === 'pick' || ph === 'bounce' || ph === 'pause';
+  g.save();
+  if (!arena) g.scale(1.5, 1.5);
   if (ph === 'lobby') {
-    text('Waiting to start', W / 2, 70, 44);
+    text('Waiting to start', 640, 70, 44);
     view.players.slice(0, 60).forEach((p, i) =>
       text(p.name, 160 + (i % 5) * 240, 160 + Math.floor(i / 5) * 42 + Math.sin(now / 300 + i) * 3, 28));
-    if (view.players.length > 60) text('+' + (view.players.length - 60) + ' more', W / 2, 690, 28);
+    if (view.players.length > 60) text('+' + (view.players.length - 60) + ' more', 640, 690, 28);
   } else if (ph === 'pick') {
     const me = meNow(), live = me && me.alive;
     text(!live ? 'Players are picking' : me.lives === 2 ? 'Pick a hand and tap a spot for both pieces' : 'One piece left, pick and tap a spot', W / 2, 60, 36);
@@ -324,6 +337,11 @@ function draw(now) {
     });
   } else if (ph === 'bounce' || ph === 'pause') {
     const r = radius(dots.size);
+    if (zone > 0) {
+      g.fillStyle = '#c8372d14';
+      g.beginPath(); g.rect(0, 0, W, H); g.rect(W * zone, H * zone, W * (1 - 2 * zone), H * (1 - 2 * zone)); g.fill('evenodd');
+      g.strokeStyle = '#c8372d'; g.lineWidth = 4; g.strokeRect(W * zone, H * zone, W * (1 - 2 * zone), H * (1 - 2 * zone));
+    }
     for (const d of dots.values()) {
       d.x += (d.tx - d.x) * .3; d.y += (d.ty - d.y) * .3;
       if (d.id === myId) { g.beginPath(); g.arc(d.x, d.y, r * 1.25, 0, 7); g.fillStyle = '#c8372d33'; g.fill(); }
@@ -331,7 +349,7 @@ function draw(now) {
       const s = ph === 'bounce' ? ease(t * 2) : 1;
       g.scale(s, s); g.font = r * 1.8 + 'px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillStyle = '#000'; g.fillText(EMOJI[d.type], 0, 0); g.restore();
-      text(nameOf(d.id), d.x, d.y + r + 12, 20);
+      text(nameOf(d.id), d.x, d.y + r + 12, Math.round(Math.max(20, 9 * W / (cv.clientWidth || W))));
     }
     if (ph === 'bounce') text(secs, W - 50, 40, 36);
   } else if (ph === 'duel' || ph === 'keep' || ph === 'reveal') {
@@ -341,22 +359,27 @@ function draw(now) {
     const shaking = ph === 'reveal' && t < 1.8, shown = ph === 'reveal' && !shaking;
     const bob = shaking ? -Math.abs(Math.sin(t * Math.PI / .6)) * 70 : 0;
     const clash = shown ? ease((t - 1.8) * 3) * 80 : 0;
-    text('Final duel', W / 2, 60, 48, '#c8372d');
-    text(a.name, 300, 160, 40); text(b.name, W - 300, 160, 40);
+    text('Final duel', 640, 60, 48, '#c8372d');
+    text(a.name, 300, 160, 40); text(b.name, 980, 160, 40);
     const hand = p => ph === 'keep' ? p.hands.map(h => EMOJI[h]).join(' ') : shown ? EMOJI[p.pick] : '✊';
     const size = ph === 'keep' ? 120 : 200;
     text(hand(a), 300 + clash, 380 + bob, size);
-    text(hand(b), W - 300 - clash, 380 + bob, size);
+    text(hand(b), 980 - clash, 380 + bob, size);
     const word = ph === 'duel' ? (view.two ? 'Throw two  ' : 'Choose  ') + secs : ph === 'keep' ? 'Keep one  ' + secs
       : shaking ? ['Rock', 'Paper', 'Scissors'][Math.min(2, t / .6 | 0)] : a.pick === b.pick ? 'Tie, go again' : '💥';
-    text(word, W / 2, 620, 56);
+    text(word, 640, 620, 56);
   } else if (ph === 'over') {
     for (let i = 0; i < 120; i++) {
       g.fillStyle = ['#c8372d', '#1c1c1e', '#a1a1a6'][i % 3];
-      g.fillRect((i * 97) % W + Math.sin(now / 500 + i) * 20, (i * 53 + now / (4 + i % 5)) % H, 10, 16);
+      g.fillRect((i * 97) % 1280 + Math.sin(now / 500 + i) * 20, (i * 53 + now / (4 + i % 5)) % 720, 10, 16);
     }
-    text('🏆', W / 2, 260, Math.max(45, 220 * ease(t)));
-    text(nameOf(view.face[0]) + ' wins', W / 2, 480, 72);
+    text('🏆', 640, 260, Math.max(45, 220 * ease(t)));
+    text(nameOf(view.face[0]) + ' wins', 640, 480, 72);
+  }
+  g.restore();
+  if (arena) {
+    g.textAlign = 'left'; g.font = '600 32px system-ui'; g.fillStyle = '#66666b';
+    g.fillText('Round ' + view.round + ' · ' + view.players.filter(p => p.alive).length + ' left', 24, 40);
   }
   fx = fx.filter(f => now - f.at < 1200);
   for (const f of fx) {
